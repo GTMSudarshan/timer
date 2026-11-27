@@ -4,7 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 
 export default [
-  { ignores: ["dist/**", "node_modules/**", "pomodoro.jsx"] },
+  { ignores: ["dist/**", "node_modules/**", "pomodoro.jsx", "public/**"] },
   js.configs.recommended,
   {
     files: ["src/**/*.{js,jsx}"],

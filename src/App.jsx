@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Howl } from "howler";
 
 import {
@@ -9,7 +9,15 @@ import {
   playTick,
   unlockAudio,
   closeAudio,
+  SOUND_PROFILES,
+  previewAlertSound,
 } from "./lib/audio.js";
+import {
+  isNotificationSupported,
+  getNotificationPermission,
+  requestNotificationPermission,
+  sendTimerNotification,
+} from "./lib/notifications.js";
 import { storage } from "./lib/storage.js";
 import { localDateKey, shiftDateKey, sessionDateKey } from "./lib/dates.js";
 import { downloadCSV } from "./lib/csv.js";
@@ -21,6 +29,125 @@ import {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const DEFAULT_SUBJECTS = ["Physics", "Chemistry", "Math"];
+
+export const THEMES = {
+  amber: {
+    id: "amber",
+    name: "Studio Signal",
+    badge: "TE-01",
+    mode: "dark",
+    color: "#ff5426",
+    accent: { work: "#ff5426", short: "#00b4d8", long: "#8b5cf6" },
+    vars: {
+      "--app-bg": "#101114",
+      "--app-surface": "#16171c",
+      "--app-surface-elevated": "#1f2128",
+      "--app-border": "#282a33",
+      "--app-border-hover": "#3d404d",
+      "--app-text-primary": "#f4f5f7",
+      "--app-text-secondary": "#9aa1ad",
+      "--app-text-muted": "#5e6470",
+      "--app-accent": "#ff5426",
+      "--app-accent-hover": "#ff6c45",
+      "--app-accent-subtle": "rgba(255, 84, 38, 0.14)",
+      "--app-accent-glow": "rgba(255, 84, 38, 0.25)",
+      "--app-ring-track": "#1d1f26",
+    },
+  },
+  emerald: {
+    id: "emerald",
+    name: "Nordic Spruce",
+    badge: "NS-40",
+    mode: "dark",
+    color: "#10b981",
+    accent: { work: "#10b981", short: "#38bdf8", long: "#818cf8" },
+    vars: {
+      "--app-bg": "#0c1311",
+      "--app-surface": "#131d1a",
+      "--app-surface-elevated": "#1a2723",
+      "--app-border": "#23332e",
+      "--app-border-hover": "#354d45",
+      "--app-text-primary": "#ecfdf5",
+      "--app-text-secondary": "#6ee7b7",
+      "--app-text-muted": "#3b6d5c",
+      "--app-accent": "#10b981",
+      "--app-accent-hover": "#34d399",
+      "--app-accent-subtle": "rgba(16, 185, 129, 0.14)",
+      "--app-accent-glow": "rgba(16, 185, 129, 0.25)",
+      "--app-ring-track": "#172320",
+    },
+  },
+  cyberpunk: {
+    id: "cyberpunk",
+    name: "Tokyo Monolith",
+    badge: "TM-99",
+    mode: "dark",
+    color: "#00e5ff",
+    accent: { work: "#00e5ff", short: "#f43f5e", long: "#a855f7" },
+    vars: {
+      "--app-bg": "#090a0e",
+      "--app-surface": "#101218",
+      "--app-surface-elevated": "#181b24",
+      "--app-border": "#222634",
+      "--app-border-hover": "#33394d",
+      "--app-text-primary": "#f0f4ff",
+      "--app-text-secondary": "#8fa0c7",
+      "--app-text-muted": "#49536e",
+      "--app-accent": "#00e5ff",
+      "--app-accent-hover": "#38edff",
+      "--app-accent-subtle": "rgba(0, 229, 255, 0.14)",
+      "--app-accent-glow": "rgba(0, 229, 255, 0.25)",
+      "--app-ring-track": "#151821",
+    },
+  },
+  rose: {
+    id: "rose",
+    name: "Braun Chalk",
+    badge: "ET-66",
+    mode: "light",
+    color: "#e63946",
+    accent: { work: "#e63946", short: "#0284c7", long: "#4338ca" },
+    vars: {
+      "--app-bg": "#eaebef",
+      "--app-surface": "#f5f6f8",
+      "--app-surface-elevated": "#ffffff",
+      "--app-border": "#d2d6dc",
+      "--app-border-hover": "#9ca3af",
+      "--app-text-primary": "#111827",
+      "--app-text-secondary": "#4b5563",
+      "--app-text-muted": "#9ca3af",
+      "--app-accent": "#e63946",
+      "--app-accent-hover": "#d90429",
+      "--app-accent-subtle": "rgba(230, 57, 70, 0.12)",
+      "--app-accent-glow": "rgba(230, 57, 70, 0.2)",
+      "--app-ring-track": "#e0e3e8",
+    },
+  },
+  indigo: {
+    id: "indigo",
+    name: "Cobalt Audio",
+    badge: "CB-88",
+    mode: "dark",
+    color: "#3b82f6",
+    accent: { work: "#3b82f6", short: "#14b8a6", long: "#fbbf24" },
+    vars: {
+      "--app-bg": "#0c101c",
+      "--app-surface": "#131929",
+      "--app-surface-elevated": "#1a2238",
+      "--app-border": "#24304e",
+      "--app-border-hover": "#384a78",
+      "--app-text-primary": "#f0f4ff",
+      "--app-text-secondary": "#93b4ff",
+      "--app-text-muted": "#475d94",
+      "--app-accent": "#3b82f6",
+      "--app-accent-hover": "#60a5fa",
+      "--app-accent-subtle": "rgba(59, 130, 246, 0.14)",
+      "--app-accent-glow": "rgba(59, 130, 246, 0.25)",
+      "--app-ring-track": "#172033",
+    },
+  },
+};
+
 const DEFAULT_SETTINGS = {
   workDuration: 25,
   shortBreak: 5,
@@ -36,6 +163,9 @@ const DEFAULT_SETTINGS = {
   focusTasks: [
     { id: 1, text: "", completed: false },
   ],
+  theme: "amber",
+  alertSound: "chime",
+  notificationsEnabled: false,
 };
 
 const freshSettings = () => ({
@@ -547,7 +677,7 @@ function StatsDashboard({
         <span
           style={{
             fontSize: 10,
-            color: "#2a2a2a",
+            color: "var(--app-text-muted)",
             fontWeight: 700,
             letterSpacing: "0.12em",
             textTransform: "uppercase",
@@ -681,9 +811,9 @@ function StatsDashboard({
                     justifyContent: "space-between",
                     alignItems: "center",
                     padding: "6px 10px",
-                    background: "#0f0f0f",
+                    background: "var(--app-surface-elevated)",
                     borderRadius: 4,
-                    border: "1px solid #191919",
+                    border: "1px solid var(--app-border)",
                   }}
                 >
                   <div
@@ -706,8 +836,8 @@ function StatsDashboard({
                     <span
                       style={{
                         fontSize: 11,
-                        color: "#555",
-                        fontFamily: "'Syne', sans-serif",
+                        color: "var(--app-text-secondary)",
+                        fontFamily: "var(--font-mono)",
                         letterSpacing: "0.05em",
                         textTransform: "uppercase",
                       }}
@@ -724,18 +854,18 @@ function StatsDashboard({
                   >
                     <span
                       style={{
-                        fontFamily: "'JetBrains Mono', monospace",
+                        fontFamily: "var(--font-mono)",
                         fontSize: 11,
-                        color: "#3a3a3a",
+                        color: "var(--app-text-primary)",
                       }}
                     >
                       {Math.round(parseFloat(s.duration) || 0)}m
                     </span>
                     <span
                       style={{
-                        fontFamily: "'JetBrains Mono', monospace",
+                        fontFamily: "var(--font-mono)",
                         fontSize: 9,
-                        color: "#252525",
+                        color: "var(--app-text-muted)",
                       }}
                     >
                       {new Date(s.completedAt).toLocaleTimeString("en-US", {
@@ -780,7 +910,7 @@ function StatsDashboard({
                   <div
                     style={{
                       fontSize: 10,
-                      color: "#2a2a2a",
+                      color: "var(--app-text-muted)",
                       textTransform: "uppercase",
                       letterSpacing: "0.08em",
                       marginBottom: 4,
@@ -792,7 +922,7 @@ function StatsDashboard({
                     <div
                       style={{
                         fontSize: 10,
-                        color: "#222",
+                        color: "var(--app-text-muted)",
                       }}
                     >
                       No focus logged in this window.
@@ -828,7 +958,7 @@ function StatsDashboard({
                           <span
                             style={{
                               fontSize: 10,
-                              color: "#444",
+                              color: "var(--app-text-secondary)",
                               textTransform: "uppercase",
                               letterSpacing: "0.05em",
                             }}
@@ -838,9 +968,9 @@ function StatsDashboard({
                         </div>
                         <span
                           style={{
-                            fontFamily: "'JetBrains Mono', monospace",
+                            fontFamily: "var(--font-mono)",
                             fontSize: 10,
-                            color: "#3a3a3a",
+                            color: "var(--app-text-primary)",
                           }}
                         >
                           {Math.round(s.value)}m
@@ -900,7 +1030,7 @@ function StatsDashboard({
                         width: "100%",
                         height: `${hPct}%`,
                         minHeight: s.value > 0 ? 4 : 2,
-                        background: s.value > 0 ? s.color : "#1a1a1a",
+                        background: s.value > 0 ? s.color : "var(--app-border)",
                         borderRadius: "4px 4px 0 0",
                         transition: "height 1s cubic-bezier(0.4, 0, 0.2, 1)",
                         position: "relative",
@@ -914,8 +1044,8 @@ function StatsDashboard({
                             left: "50%",
                             transform: "translateX(-50%)",
                             fontSize: 10,
-                            color: "#666",
-                            fontFamily: "JetBrains Mono",
+                            color: "var(--app-text-muted)",
+                            fontFamily: "var(--font-mono)",
                             whiteSpace: "nowrap",
                           }}
                         >
@@ -926,7 +1056,8 @@ function StatsDashboard({
                     <span
                       style={{
                         fontSize: 9,
-                        color: "#444",
+                        color: "var(--app-text-secondary)",
+                        fontFamily: "var(--font-mono)",
                         textTransform: "uppercase",
                         letterSpacing: "0.05em",
                         textAlign: "center",
@@ -991,7 +1122,7 @@ function StatsDashboard({
             <span
               style={{
                 fontSize: 9,
-                color: "#222",
+                color: "var(--app-text-muted)",
                 marginTop: 2,
                 fontWeight: 500,
               }}
@@ -1068,7 +1199,7 @@ function StatsDashboard({
                 style={{
                   position: "absolute",
                   inset: 0,
-                  background: "#0d0d0d",
+                  background: "var(--app-surface)",
                   borderRadius: 8,
                   padding: "32px 40px",
                   zIndex: 5,
@@ -1076,7 +1207,7 @@ function StatsDashboard({
                   flexDirection: "column",
                   gap: 24,
                   animation: "fadeUp 0.3s ease",
-                  border: "1px solid #1a1a1a",
+                  border: "1px solid var(--app-border)",
                   overflow: "hidden",
                 }}
               >
@@ -1088,17 +1219,17 @@ function StatsDashboard({
                   }}
                 >
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span className="stats-title" style={{ color: "#444", fontSize: 12, letterSpacing: "0.2em" }}>
+                    <span className="stats-title" style={{ color: "var(--app-text-muted)", fontSize: 12, letterSpacing: "0.2em" }}>
                       DAY DETAILS
                     </span>
-                    <span style={{ fontSize: 24, fontWeight: 800, color: "#d8d8d8", fontFamily: "Syne" }}>
+                    <span style={{ fontSize: 24, fontWeight: 800, color: "var(--app-text-primary)", fontFamily: "var(--font-mono)" }}>
                       {new Date(selectedDay).toLocaleDateString("en-US", { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
                     </span>
                   </div>
                   <button
                     className="btn-icon"
                     onClick={() => setSelectedDay(null)}
-                    style={{ color: "#333", background: "#161616", padding: 10, borderRadius: "50%" }}
+                    style={{ color: "var(--app-text-muted)", background: "var(--app-surface-elevated)", padding: 10, borderRadius: "50%" }}
                   >
                     <svg
                       width="18"
@@ -1115,24 +1246,24 @@ function StatsDashboard({
                 </div>
 
                 <div
-                  style={{ display: "flex", gap: 48, padding: "20px 0", borderBottom: "1px solid #141414" }}
+                  style={{ display: "flex", gap: 48, padding: "20px 0", borderBottom: "1px solid var(--app-border)" }}
                 >
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span style={{ fontSize: 32, fontWeight: 300, color: "#d8d8d8", fontFamily: "JetBrains Mono" }}>
+                    <span style={{ fontSize: 32, fontWeight: 700, color: "var(--app-text-primary)", fontFamily: "var(--font-mono)" }}>
                       {daySessions.length}
                     </span>
-                    <span className="stats-label" style={{ color: "#2a2a2a", fontSize: 10 }}>SESSIONS COMPLETED</span>
+                    <span className="stats-label" style={{ color: "var(--app-text-muted)", fontSize: 10 }}>SESSIONS COMPLETED</span>
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                      <span style={{ fontSize: 32, fontWeight: 300, color: "#d8d8d8", fontFamily: "JetBrains Mono" }}>
-                        {Math.floor(dayMins / 60)}<span style={{ fontSize: 16, color: "#333", marginLeft: 2 }}>h</span>
+                      <span style={{ fontSize: 32, fontWeight: 700, color: "var(--app-text-primary)", fontFamily: "var(--font-mono)" }}>
+                        {Math.floor(dayMins / 60)}<span style={{ fontSize: 16, color: "var(--app-text-muted)", marginLeft: 2 }}>h</span>
                       </span>
-                      <span style={{ fontSize: 32, fontWeight: 300, color: "#d8d8d8", fontFamily: "JetBrains Mono" }}>
-                        {Math.round(dayMins % 60)}<span style={{ fontSize: 16, color: "#333", marginLeft: 2 }}>m</span>
+                      <span style={{ fontSize: 32, fontWeight: 700, color: "var(--app-text-primary)", fontFamily: "var(--font-mono)" }}>
+                        {Math.round(dayMins % 60)}<span style={{ fontSize: 16, color: "var(--app-text-muted)", marginLeft: 2 }}>m</span>
                       </span>
                     </div>
-                    <span className="stats-label" style={{ color: "#2a2a2a", fontSize: 10 }}>TOTAL FOCUS TIME</span>
+                    <span className="stats-label" style={{ color: "var(--app-text-muted)", fontSize: 10 }}>TOTAL FOCUS TIME</span>
                   </div>
                 </div>
 
@@ -1156,9 +1287,9 @@ function StatsDashboard({
                           flexDirection: "column",
                           gap: 12,
                           padding: 20,
-                          background: "#0f0f0f",
+                          background: "var(--app-surface-elevated)",
                           borderRadius: 12,
-                          border: "1px solid #181818",
+                          border: "1px solid var(--app-border)",
                         }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -1171,47 +1302,47 @@ function StatsDashboard({
                                 background: subjectDot(s.subject),
                               }}
                             />
-                            <span style={{ fontSize: 14, fontWeight: 600, color: "#888", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                            <span style={{ fontSize: 14, fontWeight: 600, color: "var(--app-text-primary)", textTransform: "uppercase", letterSpacing: "0.05em", fontFamily: "var(--font-mono)" }}>
                               {s.subject}
                             </span>
                           </div>
                           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                            <span style={{ fontFamily: "JetBrains Mono", fontSize: 12, color: "#444" }}>
+                            <span style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--app-text-secondary)" }}>
                               {Math.round(parseFloat(s.duration) || 0)} min
                             </span>
-                            <span style={{ fontFamily: "JetBrains Mono", fontSize: 10, color: "#222" }}>
+                            <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--app-text-muted)" }}>
                               {new Date(s.completedAt).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}
                             </span>
                           </div>
                         </div>
 
                         {s.tasks && s.tasks.filter(t => t.text.trim()).length > 0 && (
-                          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px", background: "#080808", borderRadius: 8, border: "1px solid #141414" }}>
-                            <span style={{ fontSize: 9, color: "#222", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Tasks Logged</span>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px", background: "var(--app-surface)", borderRadius: 8, border: "1px solid var(--app-border)" }}>
+                            <span style={{ fontSize: 9, color: "var(--app-text-muted)", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Tasks Logged</span>
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                               {/* Completed Tasks */}
                               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                <span style={{ fontSize: 8, color: "#39d35344", fontWeight: 600 }}>COMPLETED</span>
+                                <span style={{ fontSize: 8, color: "var(--app-accent)", fontWeight: 600 }}>COMPLETED</span>
                                 {s.tasks.filter(t => t.completed && t.text.trim()).length > 0 ? (
                                   s.tasks.filter(t => t.completed && t.text.trim()).map((t, ti) => (
                                     <div key={ti} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                      <div style={{ width: 4, height: 4, borderRadius: "50%", background: "#39d353" }} />
-                                      <span style={{ fontSize: 11, color: "#39d353aa", textDecoration: "line-through" }}>{t.text}</span>
+                                      <div style={{ width: 4, height: 4, borderRadius: "50%", background: "var(--app-accent)" }} />
+                                      <span style={{ fontSize: 11, color: "var(--app-text-muted)", textDecoration: "line-through" }}>{t.text}</span>
                                     </div>
                                   ))
-                                ) : <span style={{ fontSize: 10, color: "#1a1a1a" }}>None</span>}
+                                ) : <span style={{ fontSize: 10, color: "var(--app-text-muted)" }}>None</span>}
                               </div>
                               {/* Left Tasks */}
                               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                <span style={{ fontSize: 8, color: "#444", fontWeight: 600 }}>PENDING</span>
+                                <span style={{ fontSize: 8, color: "var(--app-text-muted)", fontWeight: 600 }}>PENDING</span>
                                 {s.tasks.filter(t => !t.completed && t.text.trim()).length > 0 ? (
                                   s.tasks.filter(t => !t.completed && t.text.trim()).map((t, ti) => (
                                     <div key={ti} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                      <div style={{ width: 4, height: 4, borderRadius: "50%", background: "#222" }} />
-                                      <span style={{ fontSize: 11, color: "#555" }}>{t.text}</span>
+                                      <div style={{ width: 4, height: 4, borderRadius: "50%", background: "var(--app-border-hover)" }} />
+                                      <span style={{ fontSize: 11, color: "var(--app-text-secondary)" }}>{t.text}</span>
                                     </div>
                                   ))
-                                ) : <span style={{ fontSize: 10, color: "#1a1a1a" }}>None</span>}
+                                ) : <span style={{ fontSize: 10, color: "var(--app-text-muted)" }}>None</span>}
                               </div>
                             </div>
                           </div>
@@ -1219,7 +1350,7 @@ function StatsDashboard({
                       </div>
                     ))
                   ) : (
-                    <div style={{ fontSize: 12, color: "#222", textAlign: "center", padding: 60 }}>
+                    <div style={{ fontSize: 12, color: "var(--app-text-muted)", textAlign: "center", padding: 60 }}>
                       No focus sessions recorded for this day.
                     </div>
                   )}
@@ -1241,6 +1372,7 @@ export default function PomodoroApp() {
   const [sessionCount, setSessionCount] = useState(0);
   const [pomodoroCount, setPomodoroCount] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [settingsInput, setSettingsInput] = useState(freshSettings);
   const [loaded, setLoaded] = useState(false);
   const [isSplashActive, setIsSplashActive] = useState(true);
@@ -1351,6 +1483,9 @@ export default function PomodoroApp() {
   const startTimestampRef = useRef(null);
   const initialTimeLeftRef = useRef(0);
   const ytProgressRef = useRef(null); // interval for yt progress polling
+  const resetTimerRef = useRef(null);
+  const skipBreakRef = useRef(null);
+  const toggleRunningRef = useRef(null);
   const timeLeftRef = useRef(timeLeft); // ref for actual time left (for skip duration calc)
 
   const modeRef = useRef(mode);
@@ -1368,9 +1503,29 @@ export default function PomodoroApp() {
   const [isClearingData, setIsClearingData] = useState(false);
   const [isChangingView, setIsChangingView] = useState(false);
   const [confirmConfig, setConfirmConfig] = useState(null); // { message, onConfirm }
+  const [isZenMode, setIsZenMode] = useState(false);
+
+  const toggleZenMode = useCallback(() => {
+    setIsZenMode((v) => !v);
+  }, []);
+
+  const cycleTheme = useCallback(() => {
+    const themeKeys = Object.keys(THEMES);
+    const currentIndex = themeKeys.indexOf(settings.theme || "amber");
+    const nextTheme = themeKeys[(currentIndex + 1) % themeKeys.length];
+    setSettings((s) => {
+      const updated = { ...s, theme: nextTheme };
+      storage.set("settings", updated).catch(() => {});
+      return updated;
+    });
+    setSettingsInput((s) => ({ ...s, theme: nextTheme }));
+  }, [settings.theme]);
 
   const handleViewChange = (newView) => {
     if (view === newView) return;
+    if (newView !== "timer") {
+      setIsZenMode(false);
+    }
     if (viewTimerRef.current) clearTimeout(viewTimerRef.current);
     setIsChangingView(true);
     viewTimerRef.current = setTimeout(() => {
@@ -1412,20 +1567,25 @@ export default function PomodoroApp() {
     () => [...DEFAULT_SUBJECTS, ...(settings.customSubjects || [])],
     [settings.customSubjects],
   );
+  const activeTheme = THEMES[settings.theme] || THEMES.amber;
   const subjectDot = useCallback(
     (s) => {
       const idx = allSubjects.indexOf(s);
       if (idx === -1) return "#333";
+      if (idx === 0) return activeTheme.color;
       return SUBJECT_DOTS[idx % SUBJECT_DOTS.length];
     },
-    [allSubjects],
+    [allSubjects, activeTheme.color],
   );
 
-  const accent = mode === "work" ? subjectDot(subject) : ACCENT[mode];
+  const accent = mode === "work" ? subjectDot(subject) : (activeTheme.accent[mode] || ACCENT[mode]);
   const amb = AMBIANCE[mode];
   const totalSecs = settings[MODES[mode].key] * 60;
   const progress = totalSecs > 0 ? (totalSecs - timeLeft) / totalSecs : 0;
-  const R = 110;
+  const dialSize = isZenMode ? 340 : 260;
+  const dialRadius = isZenMode ? 144 : 110;
+  const dialCenter = dialSize / 2;
+  const R = dialRadius;
   const todayKey = localDateKey();
   const todayFocusMins = useMemo(
     () =>
@@ -2007,8 +2167,23 @@ export default function PomodoroApp() {
     const sub = subjectRef.current;
 
     // Play appropriate end sound
-    if (m === "work") playFocusEnd();
-    else playBreakEnd();
+    if (m === "work") playFocusEnd(s.alertSound || "chime");
+    else playBreakEnd(s.alertSound || "chime");
+
+    // Browser Notification
+    if (s.notificationsEnabled) {
+      if (m === "work") {
+        sendTimerNotification("Focus Session Complete! 🎉", {
+          body: skipped
+            ? "Session skipped. Ready for your break?"
+            : "Great job! Time for a well-deserved break.",
+        });
+      } else {
+        sendTimerNotification("Break Ended! ⚡", {
+          body: "Ready to dive back into focus flow?",
+        });
+      }
+    }
 
     setIsRunning(false);
 
@@ -2121,35 +2296,90 @@ export default function PomodoroApp() {
     return () => clearInterval(id);
   }, [isRunning, handleSessionEnd]);
 
-  // ── Space key (BUG FIX: only fires on body, not inputs/buttons) ───────────
+  // ── Keyboard shortcuts ───────────────────────────────────────────────────
   useEffect(() => {
     const h = (e) => {
-      if (e.code === "Space" && e.target === document.body && !showSettings) {
-        e.preventDefault();
-        if (view !== "timer") return; // Only toggle timer from timer view
-        unlockAudio();
-        clearAutoStart();
-        setIsRunning((r) => {
-          r ? playPause() : playStart();
-          return !r;
-        });
-      }
-    };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [showSettings, view]);
+      const isInput =
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target?.isContentEditable;
+      if (isInput) return;
 
-  // ── Escape key closes settings drawer and discards unsaved edits ──────────
-  useEffect(() => {
-    const h = (e) => {
-      if (e.key === "Escape" && showSettings) {
-        setSettingsInput(settings);
-        setShowSettings(false);
+      if (e.key === "Escape") {
+        if (showShortcuts) {
+          setShowShortcuts(false);
+          return;
+        }
+        if (showSettings) {
+          setSettingsInput(settings);
+          setShowSettings(false);
+          return;
+        }
+        if (isZenMode) {
+          setIsZenMode(false);
+          return;
+        }
+      }
+
+      if (showSettings) return;
+
+      if (e.key === "?" || (e.shiftKey && e.key === "/")) {
+        e.preventDefault();
+        setShowShortcuts((v) => !v);
+        return;
+      }
+
+      if (e.key === "z" || e.key === "Z") {
+        e.preventDefault();
+        if (view === "timer") {
+          setIsZenMode((v) => !v);
+        }
+        return;
+      }
+
+      if (e.key === "t" || e.key === "T") {
+        e.preventDefault();
+        cycleTheme();
+        return;
+      }
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (view !== "timer") return;
+        if (toggleRunningRef.current) toggleRunningRef.current();
+        return;
+      }
+
+      if (e.key === "r" || e.key === "R") {
+        if (view === "timer") {
+          e.preventDefault();
+          if (resetTimerRef.current) resetTimerRef.current();
+        }
+        return;
+      }
+
+      if (e.key === "s" || e.key === "S") {
+        if (view === "timer") {
+          e.preventDefault();
+          if (mode === "work") {
+            handleSessionEnd(true);
+          } else if (skipBreakRef.current) {
+            skipBreakRef.current();
+          }
+        }
+        return;
+      }
+
+      if (e.key === "m" || e.key === "M") {
+        e.preventDefault();
+        if (toggleMusicRef.current) toggleMusicRef.current();
+        return;
       }
     };
+
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, [showSettings, settings]);
+  }, [showSettings, showShortcuts, isZenMode, cycleTheme, view, mode, settings, handleSessionEnd]);
 
   // ── Document title reflects timer state ────────────────────────────────────
   useEffect(() => {
@@ -2175,7 +2405,7 @@ export default function PomodoroApp() {
       if (activeItem) {
         const center = container.offsetWidth / 2;
         const itemCenter = activeItem.offsetLeft + activeItem.offsetWidth / 2;
-        container.scrollTo({ left: itemCenter - center, behavior: "smooth" });
+        container.scrollTo?.({ left: itemCenter - center, behavior: "smooth" });
       }
     }, 100);
     return () => clearTimeout(timer);
@@ -2209,6 +2439,7 @@ export default function PomodoroApp() {
     startTimestampRef.current = null;
     setTimeLeft(settings[MODES[mode].key] * 60);
   };
+  resetTimerRef.current = resetTimer;
 
   const addFiveMinutes = () => {
     const max = settings[MODES[mode].key] * 60 + 600;
@@ -2222,6 +2453,7 @@ export default function PomodoroApp() {
     setTimeLeft(settings.workDuration * 60);
     setMode("work");
   };
+  skipBreakRef.current = skipBreak;
 
   const toggleRunning = () => {
     const willRun = !isRunning;
@@ -2243,6 +2475,7 @@ export default function PomodoroApp() {
     }
     setIsRunning(willRun);
   };
+  toggleRunningRef.current = toggleRunning;
 
   // ── Settings save ──────────────────────────────────────────────────────────
   const applySettings = async () => {
@@ -2280,6 +2513,20 @@ export default function PomodoroApp() {
   const closeSettings = () => {
     setSettingsInput(settings);
     setShowSettings(false);
+  };
+
+  const handleToggleNotifications = async () => {
+    if (!settingsInput.notificationsEnabled) {
+      const perm = await requestNotificationPermission();
+      if (perm === "granted") {
+        setSettingsInput((s) => ({ ...s, notificationsEnabled: true }));
+        sendTimerNotification("Notifications Enabled! 🔔", {
+          body: "You'll receive alerts when your sessions and breaks finish.",
+        });
+      }
+    } else {
+      setSettingsInput((s) => ({ ...s, notificationsEnabled: false }));
+    }
   };
 
   const saveSettings = () => {
@@ -2462,19 +2709,14 @@ export default function PomodoroApp() {
       className="pomodoro-app-container"
       style={{
         minHeight: "100vh",
-        background: amb.bg,
-        color: "#d8d8d8",
-        fontFamily: "'Syne', sans-serif",
         display: "flex",
         flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
         position: "relative",
-        overflow: "auto",
-        transition: "background 1.4s ease",
+        overflowX: "hidden",
         "--accent": accent,
         "--accent-glow": accent + "aa",
         "--accent-glow-op": accent + "33",
+        ...(activeTheme.vars || {}),
       }}
     >
       {/* ── Splash Screen ── */}
@@ -2506,43 +2748,20 @@ export default function PomodoroApp() {
         <div className="lock-toast">Stop timer to switch mode</div>
       )}
 
-      {/* ── Top bar ── */}
-      <div
-        className="chrome"
-        style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "18px 28px",
-          zIndex: 10,
-          opacity: chromeOp,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <div style={{ display: "flex", flexDirection: "column" }}>
+      {/* ── Top Header Navigation Bar ── */}
+      <div className="header-bar chrome" style={{ opacity: chromeOp }}>
+        <div className="header-brand">
+          <div className="brand-badge">
             <span
+              className="brand-led"
               style={{
-                fontSize: 11,
-                fontWeight: 700,
-                letterSpacing: "0.2em",
-                color: "#3a3a3a",
-                textTransform: "uppercase",
+                background: accent,
+                boxShadow: isRunning ? `0 0 10px ${accent}` : "none",
               }}
-            >
-              Pomodoro
-            </span>
-            <span
-              style={{
-                fontSize: 9,
-                color: "#222",
-                fontWeight: 500,
-                marginTop: 2,
-              }}
-            >
+            />
+            <span>Pomodoro</span>
+            <span className="brand-date">
+              /{" "}
               {new Date().toLocaleDateString("en-US", {
                 weekday: "short",
                 month: "short",
@@ -2550,55 +2769,25 @@ export default function PomodoroApp() {
               })}
             </span>
           </div>
-          <div
-            style={{
-              display: "flex",
-              background: "#0d0d0d",
-              border: "1px solid #181818",
-              borderRadius: 4,
-              padding: 2,
-            }}
-          >
+
+          <div className="segmented-nav">
             <button
               onClick={() => handleViewChange("timer")}
-              style={{
-                background: view === "timer" ? "#1a1a1a" : "transparent",
-                border: "none",
-                padding: "4px 10px",
-                borderRadius: 3,
-                color: view === "timer" ? "#d8d8d8" : "#333",
-                fontSize: 9,
-                fontWeight: 700,
-                letterSpacing: "0.1em",
-                cursor: "pointer",
-                textTransform: "uppercase",
-                transition: "all 0.2s",
-              }}
+              className={`segmented-nav-btn ${view === "timer" ? "active" : ""}`}
             >
               Focus
             </button>
             <button
               onClick={() => handleViewChange("stats")}
-              style={{
-                background: view === "stats" ? "#1a1a1a" : "transparent",
-                border: "none",
-                padding: "4px 10px",
-                borderRadius: 3,
-                color: view === "stats" ? "#d8d8d8" : "#333",
-                fontSize: 9,
-                fontWeight: 700,
-                letterSpacing: "0.1em",
-                cursor: "pointer",
-                textTransform: "uppercase",
-                transition: "all 0.2s",
-              }}
+              className={`segmented-nav-btn ${view === "stats" ? "active" : ""}`}
             >
               Stats
             </button>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          {/* Show running timer badge when on stats tab */}
+
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          {/* Running badge if on stats view */}
           {view === "stats" && isRunning && (
             <button
               onClick={() => handleViewChange("timer")}
@@ -2606,14 +2795,13 @@ export default function PomodoroApp() {
                 display: "flex",
                 alignItems: "center",
                 gap: 6,
-                background: "#0d0d0d",
-                border: "1px solid " + accent + "44",
+                background: "var(--app-bg)",
+                border: "1px solid " + accent,
                 borderRadius: 20,
-                padding: "3px 10px",
+                padding: "4px 10px",
                 cursor: "pointer",
-                animation: "breathe 2s ease-in-out infinite",
               }}
-              title="Timer is running — click to go back"
+              title="Timer is running — click to view"
             >
               <div
                 style={{
@@ -2626,29 +2814,126 @@ export default function PomodoroApp() {
               />
               <span
                 style={{
-                  fontFamily: "'JetBrains Mono', monospace",
+                  fontFamily: "var(--font-mono)",
                   fontSize: 10,
+                  fontWeight: 700,
                   color: accent,
-                  letterSpacing: "0.05em",
                 }}
               >
                 {mins}:{secs}
               </span>
             </button>
           )}
-          <span
+
+          <div
             style={{
-              fontFamily: "'JetBrains Mono', monospace",
+              fontFamily: "var(--font-mono)",
               fontSize: 11,
-              color: "#3a3a3a",
+              fontWeight: 600,
+              color: "var(--app-text-muted)",
+              background: "var(--app-bg)",
+              border: "1px solid var(--app-border)",
+              padding: "4px 10px",
+              borderRadius: 6,
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
             }}
           >
-            {sessionCount} <span style={{ color: "#282828" }}>today</span>
-          </span>
+            <span>{sessionCount}</span>
+            <span style={{ fontSize: 9, textTransform: "uppercase" }}>today</span>
+          </div>
+
+          <button
+            className="btn-theme-badge"
+            onClick={cycleTheme}
+            title={`Active: ${activeTheme.name} (${activeTheme.badge}) — Click or press (T) to cycle theme`}
+            aria-label={`Current theme: ${activeTheme.name}. Click to switch theme`}
+          >
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: "50%",
+                background: activeTheme.color,
+                boxShadow: `0 0 6px ${activeTheme.color}`,
+              }}
+            />
+            <span
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: 10,
+                fontWeight: 700,
+                color: "var(--app-text-primary)",
+                letterSpacing: "0.06em",
+                textTransform: "uppercase",
+              }}
+            >
+              {activeTheme.name}
+            </span>
+            <span
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: 9,
+                color: "var(--app-text-muted)",
+                padding: "1px 4px",
+                borderRadius: 3,
+                background: "var(--app-surface-elevated)",
+                border: "1px solid var(--app-border)",
+              }}
+            >
+              {activeTheme.badge}
+            </span>
+          </button>
+
+          {view === "timer" && (
+            <button
+              className={`btn-icon ${isZenMode ? "active" : ""}`}
+              onClick={toggleZenMode}
+              title={isZenMode ? "Exit Zen Mode (Esc or Z)" : "Zen Desk Clock Mode (Z)"}
+              aria-label={isZenMode ? "Exit Zen Mode" : "Enter Zen Mode"}
+              style={isZenMode ? { borderColor: "var(--app-accent)", color: "var(--app-accent)" } : {}}
+            >
+              {isZenMode ? (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="4 14 10 14 10 20" />
+                  <polyline points="20 10 14 10 14 4" />
+                  <line x1="14" y1="10" x2="21" y2="3" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </svg>
+              ) : (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="15 3 21 3 21 9" />
+                  <polyline points="9 21 3 21 3 15" />
+                  <line x1="21" y1="3" x2="14" y2="10" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </svg>
+              )}
+            </button>
+          )}
+
           <button
             className="btn-icon"
-            style={{ color: "#3a3a3a" }}
+            onClick={() => setShowShortcuts((v) => !v)}
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+          >
+            <span
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: 12,
+                fontWeight: 700,
+              }}
+            >
+              ?
+            </span>
+          </button>
+
+          <button
+            className="btn-icon"
             onClick={() => setShowSettings((v) => !v)}
+            title="Settings"
+            aria-label="Settings"
           >
             <svg
               width="15"
@@ -2656,7 +2941,7 @@ export default function PomodoroApp() {
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.5"
+              strokeWidth="1.75"
               strokeLinecap="round"
             >
               <circle cx="12" cy="12" r="3" />
@@ -2683,13 +2968,28 @@ export default function PomodoroApp() {
         }}
       />
 
+      {/* Zen Mode Exit Pill */}
+      {isZenMode && (
+        <button
+          className="zen-exit-pill"
+          onClick={() => setIsZenMode(false)}
+          title="Exit Zen Mode (Esc or Z)"
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+          <span>EXIT ZEN (ESC)</span>
+        </button>
+      )}
+
       {/* ── Main View Switcher ── */}
       <div
         className="view-transition"
         style={{
           width: "100%",
-          maxWidth: view === "stats" ? 800 : "unset",
-          padding: view === "timer" ? "80px 0 40px" : "80px 20px 40px",
+          maxWidth: isZenMode ? 640 : view === "stats" ? 800 : "unset",
+          padding: isZenMode ? "60px 20px 40px" : view === "timer" ? "80px 0 40px" : "80px 20px 40px",
           opacity: (isSplashActive || isChangingView) ? 0 : 1,
           transform: (isSplashActive || isChangingView) ? "translateY(20px)" : "translateY(0)",
           display: "flex",
@@ -2698,56 +2998,65 @@ export default function PomodoroApp() {
         }}
       >
         {view === "timer" ? (
-          <div className="focus-grid fade-up">
+          <div className="focus-grid fade-up" style={isZenMode ? { display: "flex", justifyContent: "center", width: "100%" } : {}}>
             {/* Left Column: Stats Summary */}
-            <div className="focus-side-panel chrome" style={{ opacity: chromeOp, width: "100%", maxWidth: 280 }}>
-              <div className="stats-summary-container" style={{ width: "100%" }}>
-                <span className="stats-title">Today's Progress</span>
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                    <span className="stats-label">Sessions</span>
-                    <span className="stats-value" style={{ fontSize: 20 }}>{sessionCount}</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                    <span className="stats-label">Time</span>
-                    <span className="stats-value" style={{ fontSize: 20 }}>
-                      {Math.floor(todayFocusMins / 60)}h {Math.round(todayFocusMins % 60)}m
+            {!isZenMode && (
+              <div className="focus-side-panel chrome" style={{ opacity: chromeOp, width: "100%", maxWidth: 300 }}>
+                <div className="hardware-panel" style={{ width: "100%" }}>
+                  <div className="hardware-panel-header">
+                    <span className="hardware-panel-title">
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: accent }} />
+                      PERFORMANCE
                     </span>
+                    <span className="hardware-panel-badge">{sessionCount} DONE</span>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span className="stats-label">Break cycle</span>
-                    <span style={{ display: "flex", gap: 4 }} aria-label={`${pomodoroCount} of 4 focus sessions`}>
-                      {[0, 1, 2, 3].map((index) => (
-                        <span
-                          key={index}
-                          style={{
-                            width: 5,
-                            height: 5,
-                            borderRadius: "50%",
-                            background: index < pomodoroCount ? accent : "#1c1c1c",
-                          }}
-                        />
-                      ))}
-                    </span>
-                  </div>
-                  <div style={{ marginTop: 8 }}>
-                    <span className="stats-label" style={{ display: "block", marginBottom: 8 }}>Recent Subjects</span>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                      {(() => {
-                        const workHistory = history.filter(s => s.type === "work");
-                        const recent = Array.from(new Set(workHistory.slice(0, 20).map(s => s.subject))).slice(0, 3);
-                        return recent.length > 0 ? recent.map(s => (
-                          <div key={s} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <span className="subj-dot" style={{ background: subjectDot(s), width: 4, height: 4 }} />
-                            <span style={{ fontSize: 10, color: "#555", textTransform: "uppercase" }}>{s}</span>
-                          </div>
-                        )) : <span style={{ fontSize: 9, color: "#222" }}>No sessions yet</span>;
-                      })()}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                      <span className="stats-label">Sessions Today</span>
+                      <span className="stats-value" style={{ fontSize: 22 }}>{sessionCount}</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                      <span className="stats-label">Focus Total</span>
+                      <span className="stats-value" style={{ fontSize: 22 }}>
+                        {Math.floor(todayFocusMins / 60)}h {Math.round(todayFocusMins % 60)}m
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span className="stats-label">Cycle Progress</span>
+                      <span style={{ display: "flex", gap: 6 }} aria-label={`${pomodoroCount} of 4 focus sessions`}>
+                        {[0, 1, 2, 3].map((index) => (
+                          <span
+                            key={index}
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: "50%",
+                              background: index < pomodoroCount ? accent : "var(--app-border)",
+                              boxShadow: index < pomodoroCount ? `0 0 6px ${accent}` : "none",
+                            }}
+                          />
+                        ))}
+                      </span>
+                    </div>
+                    <div style={{ marginTop: 4, borderTop: "1px solid var(--app-border)", paddingTop: 10 }}>
+                      <span className="stats-label" style={{ display: "block", marginBottom: 8 }}>Recent Tracks / Subjects</span>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        {(() => {
+                          const workHistory = history.filter(s => s.type === "work");
+                          const recent = Array.from(new Set(workHistory.slice(0, 20).map(s => s.subject))).slice(0, 3);
+                          return recent.length > 0 ? recent.map(s => (
+                            <div key={s} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <span className="subj-dot" style={{ background: subjectDot(s), width: 5, height: 5 }} />
+                              <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--app-text-secondary)" }}>{s}</span>
+                            </div>
+                          )) : <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--app-text-muted)" }}>No recorded sessions</span>;
+                        })()}
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Middle Column: Timer & Quote */}
             <div
@@ -2762,63 +3071,28 @@ export default function PomodoroApp() {
               }}
             >
               {/* Quote at Top */}
-              <div
-                className="chrome"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: 8,
-                  opacity: isRunning ? 0.05 : 0.8,
-                  maxWidth: 380,
-                  textAlign: "center",
-                  transition: "opacity 0.8s ease",
-                  marginBottom: 10,
-                }}
-              >
+              {!isZenMode && (
                 <div
+                  className="chrome quote-banner"
                   style={{
-                    fontStyle: "italic",
-                    fontSize: 12,
-                    color: "#d8d8d8",
-                    lineHeight: 1.5,
-                    fontFamily: "'Syne', sans-serif",
-                    fontWeight: 400,
+                    opacity: isRunning ? 0.05 : 0.8,
+                    transition: "opacity 0.8s ease",
+                    marginBottom: 10,
                   }}
                 >
-                  "{currentQuote.text}"
+                  <div>"{currentQuote.text}"</div>
+                  <div className="quote-author" style={{ color: accent }}>
+                    — {currentQuote.author}
+                  </div>
                 </div>
-                <div
-                  style={{
-                    fontSize: 9,
-                    color: accent,
-                    textTransform: "uppercase",
-                    letterSpacing: "0.12em",
-                    fontWeight: 700,
-                  }}
-                >
-                  — {currentQuote.author}
-                </div>
-              </div>
+              )}
 
-              {/* Mode tabs */}
-              <div
-                className="chrome"
-                style={{
-                  display: "flex",
-                  gap: 2,
-                  background: "#0d0d0d",
-                  border: "1px solid #181818",
-                  borderRadius: 5,
-                  padding: 3,
-                  opacity: chromeOp,
-                }}
-              >
+              {/* Mode switch strip */}
+              <div className="mode-switch-strip chrome" style={{ opacity: chromeOp }}>
                 {Object.entries(MODES).map(([k, { label }]) => (
                   <button
                     key={k}
-                    className="btn-mode"
-                    style={{ color: mode === k ? accent : "#2e2e2e" }}
+                    className={`btn-mode ${mode === k ? "active" : ""}`}
                     onClick={() => switchMode(k)}
                   >
                     {label}
@@ -2826,125 +3100,122 @@ export default function PomodoroApp() {
                 ))}
               </div>
 
-              {/* Ring */}
-              <div style={{ position: "relative", width: 240, height: 240 }}>
+              {/* Chronometer Dial */}
+              <div className={`chronometer-container ${isZenMode ? "zen-dial" : ""}`}>
                 <svg
-                  width="240"
-                  height="240"
-                  style={{ transform: "rotate(-90deg)" }}
+                  width={dialSize}
+                  height={dialSize}
+                  className="chronometer-dial"
+                  viewBox={`0 0 ${dialSize} ${dialSize}`}
                 >
-                  <defs>
-                    <filter id="glow">
-                      <feGaussianBlur stdDeviation={amb.glowBlur} result="b" />
-                      <feMerge>
-                        <feMergeNode in="b" />
-                        <feMergeNode in="SourceGraphic" />
-                      </feMerge>
-                    </filter>
-                  </defs>
+                  {/* Calibrated graduation tick marks (60 minute ticks) */}
+                  {Array.from({ length: 60 }).map((_, i) => {
+                    const angle = (i * 6) * (Math.PI / 180);
+                    const isMajor = i % 5 === 0;
+                    const tickLen = isMajor ? (isZenMode ? 10 : 8) : (isZenMode ? 6 : 4);
+                    const rOuter = dialRadius + 8;
+                    const rInner = rOuter - tickLen;
+                    const x1 = dialCenter + rOuter * Math.cos(angle);
+                    const y1 = dialCenter + rOuter * Math.sin(angle);
+                    const x2 = dialCenter + rInner * Math.cos(angle);
+                    const y2 = dialCenter + rInner * Math.sin(angle);
+                    return (
+                      <line
+                        key={i}
+                        x1={x1}
+                        y1={y1}
+                        x2={x2}
+                        y2={y2}
+                        stroke={isMajor ? "var(--app-text-muted)" : "var(--app-border)"}
+                        strokeWidth={isMajor ? 1.5 : 1}
+                        opacity={isMajor ? 0.9 : 0.4}
+                      />
+                    );
+                  })}
+
+                  {/* Circular track */}
                   <circle
-                    cx="120"
-                    cy="120"
-                    r={R - 10}
+                    cx={dialCenter}
+                    cy={dialCenter}
+                    r={R - (isZenMode ? 14 : 10)}
                     fill="none"
-                    stroke="#141414"
-                    strokeWidth="1.5"
+                    stroke="var(--app-ring-track)"
+                    strokeWidth={isZenMode ? "4" : "3"}
                   />
+
+                  {/* High-precision active progress sweep */}
                   <circle
-                    cx="120"
-                    cy="120"
-                    r={R - 10}
+                    cx={dialCenter}
+                    cy={dialCenter}
+                    r={R - (isZenMode ? 14 : 10)}
                     fill="none"
                     stroke={accent}
-                    strokeWidth="2"
-                    strokeDasharray={2 * Math.PI * (R - 10)}
-                    strokeDashoffset={2 * Math.PI * (R - 10) * (1 - progress)}
-                    opacity={amb.glowOp}
-                    filter="url(#glow)"
-                    style={{
-                      transition:
-                        "stroke-dashoffset 1s linear, stroke 0.6s, opacity 0.8s",
-                    }}
-                  />
-                  <circle
-                    cx="120"
-                    cy="120"
-                    r={R - 10}
-                    fill="none"
-                    stroke={accent}
-                    strokeWidth="1.5"
+                    strokeWidth={isZenMode ? "4.5" : "3.5"}
                     strokeLinecap="round"
-                    strokeDasharray={2 * Math.PI * (R - 10)}
-                    strokeDashoffset={2 * Math.PI * (R - 10) * (1 - progress)}
+                    strokeDasharray={2 * Math.PI * (R - (isZenMode ? 14 : 10))}
+                    strokeDashoffset={2 * Math.PI * (R - (isZenMode ? 14 : 10)) * (1 - progress)}
                     style={{
-                      transition: "stroke-dashoffset 1s linear, stroke 0.6s",
+                      transition: "stroke-dashoffset 1s linear, stroke 0.4s",
                     }}
                   />
                 </svg>
-                <div
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 4,
-                  }}
-                >
-                  <div
-                    style={{
-                      fontFamily: "'JetBrains Mono', monospace",
-                      fontSize: 52,
-                      fontWeight: 200,
-                      letterSpacing: "-0.03em",
-                      color: "#e0e0e0",
-                      lineHeight: 1,
-                      userSelect: "none",
-                    }}
-                  >
+
+                <div className="chronometer-display">
+                  <div className="tabular-digits">
                     <span>{mins}</span>
-                    <span style={{ color: "#252525", fontSize: 38 }}>:</span>
+                    <span
+                      style={{
+                        color: "var(--app-text-muted)",
+                        opacity: isRunning ? 0.6 : 0.3,
+                        margin: "0 1px",
+                      }}
+                    >
+                      :
+                    </span>
                     <span>{secs}</span>
                   </div>
-                  <div
-                    style={{
-                      fontSize: 9,
-                      color: "#2e2e2e",
-                      letterSpacing: "0.16em",
-                      textTransform: "uppercase",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {MODES[mode].label}
+                  <div className="chronometer-status">
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: "50%",
+                        background: isRunning
+                          ? "var(--app-accent)"
+                          : "var(--app-text-muted)",
+                        boxShadow: isRunning ? "0 0 8px var(--app-accent)" : "none",
+                      }}
+                    />
+                    <span>{MODES[mode].label}</span>
+                    <span style={{ color: "var(--app-border-hover)" }}>•</span>
+                    <span>CYCLE {pomodoroCount + 1}/4</span>
                   </div>
                 </div>
               </div>
 
               {/* Controls */}
-              <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+              <div className="timer-controls-row">
                 <button
-                  className="btn-icon chrome"
-                  style={{ color: "#2e2e2e", opacity: chromeOp }}
+                  className="btn-icon"
                   onClick={resetTimer}
                   aria-label="Reset timer"
+                  title="Reset (R)"
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                     <path d="M3 3v5h5" />
                   </svg>
                 </button>
 
                 <button
-                  className="btn-icon chrome"
-                  style={{ color: "#2e2e2e", opacity: chromeOp }}
+                  className="btn-icon"
                   onClick={addFiveMinutes}
                   aria-label="Add five minutes"
-                  title="Add five minutes"
+                  title="Add 5 min (+5)"
                 >
                   <span
                     style={{
-                      fontFamily: "'JetBrains Mono', monospace",
+                      fontFamily: "var(--font-mono)",
                       fontSize: 11,
                       fontWeight: 700,
                     }}
@@ -2954,31 +3225,47 @@ export default function PomodoroApp() {
                 </button>
 
                 <button
-                  className="btn-primary"
+                  className="btn-tactile-primary"
                   onClick={toggleRunning}
-                  style={{
-                    background: accent,
-                    color: "#080808",
-                    padding: "12px 48px",
-                  }}
                 >
                   {isRunning ? "Pause" : timeLeft === settings[MODES[mode].key] * 60 ? "Start" : "Resume"}
                 </button>
 
                 <button
-                  className="btn-icon chrome"
-                  style={{ color: "#2e2e2e", opacity: chromeOp }}
+                  className="btn-icon"
                   onClick={() =>
                     mode === "work" ? handleSessionEnd(true) : skipBreak()
                   }
                   aria-label={mode === "work" ? "Skip focus session" : "Skip break"}
+                  title="Skip (S)"
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <polygon points="5 4 15 12 5 20 5 4" />
                     <line x1="19" y1="5" x2="19" y2="19" />
                   </svg>
                 </button>
               </div>
+
+              {/* Quick Presets */}
+              {mode === "work" && !isRunning && (
+                <div className="preset-pills-row" style={{ opacity: chromeOp }}>
+                  {[15, 25, 45, 60].map((minsVal) => (
+                    <button
+                      key={minsVal}
+                      type="button"
+                      className={`preset-pill ${settings.workDuration === minsVal ? "active" : ""}`}
+                      onClick={() => {
+                        const newSettings = { ...settings, workDuration: minsVal };
+                        setSettings(newSettings);
+                        setTimeLeft(minsVal * 60);
+                        storage.set("settings", JSON.stringify(newSettings));
+                      }}
+                    >
+                      {minsVal}m
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Subject selector */}
               {mode === "work" && (
@@ -3006,13 +3293,65 @@ export default function PomodoroApp() {
                   })}
                 </div>
               )}
+              {/* Active task badge in Zen mode */}
+              {isZenMode && (() => {
+                const activeTask = focusTasks.find((t) => !t.completed && t.text.trim());
+                if (!activeTask) return null;
+                return (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      background: "var(--app-surface)",
+                      border: "1px solid var(--app-border)",
+                      padding: "6px 16px",
+                      borderRadius: 20,
+                      maxWidth: 360,
+                      marginTop: 4,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: "50%",
+                        background: accent,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span
+                      style={{
+                        fontFamily: "var(--font-mono)",
+                        fontSize: 11,
+                        color: "var(--app-text-primary)",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {activeTask.text}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Right Column: Task List */}
-            <div className="focus-side-panel chrome" style={{ opacity: chromeOp, width: "100%", maxWidth: 280 }}>
-              <div className="task-list-container" style={{ width: "100%" }}>
-                <span className="stats-title">Focus Tasks</span>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {!isZenMode && (
+              <div className="focus-side-panel chrome" style={{ opacity: chromeOp, width: "100%", maxWidth: 300 }}>
+              <div className="hardware-panel" style={{ width: "100%" }}>
+                <div className="hardware-panel-header">
+                  <span className="hardware-panel-title">
+                    <span style={{ width: 6, height: 6, borderRadius: "50%", background: accent }} />
+                    FOCUS TASKS
+                  </span>
+                  <span className="hardware-panel-badge">
+                    {focusTasks.filter((t) => t.completed).length}/
+                    {focusTasks.filter((t) => t.text.trim()).length || 1}
+                  </span>
+                </div>
+                <div className="task-list-container">
                   {focusTasks.map((task, index) => (
                     <div key={task.id} className="task-item">
                       <button
@@ -3024,7 +3363,7 @@ export default function PomodoroApp() {
                         onClick={() => handleToggleTask(task.id)}
                       >
                         {task.completed && (
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#000" strokeWidth="4">
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3">
                             <polyline points="20 6 9 17 4 12" />
                           </svg>
                         )}
@@ -3054,61 +3393,107 @@ export default function PomodoroApp() {
                     <button
                       onClick={handleAddTask}
                       style={{
-                        background: "none",
-                        border: "1px dashed #141414",
-                        color: "#333",
+                        background: "var(--app-bg)",
+                        border: "1px dashed var(--app-border)",
+                        color: "var(--app-text-muted)",
+                        fontFamily: "var(--font-mono)",
                         fontSize: 10,
-                        padding: "6px",
-                        borderRadius: 4,
+                        padding: "7px",
+                        borderRadius: 6,
                         cursor: "pointer",
                         marginTop: 4,
-                        textAlign: "center"
+                        textAlign: "center",
                       }}
                     >
-                      + Add Task
+                      + ADD TASK
                     </button>
                   )}
                 </div>
               </div>
 
               {/* Music Player Card Integrated below tasks */}
-              <div className="music-player" style={{ width: "100%", maxWidth: 280, marginTop: 0, opacity: chromeOp }}>
-                <div className="mp-track-info" style={{ padding: "10px 14px 8px" }}>
-                  <div className="mp-icon" style={{ width: 24, height: 24 }}>
-                    {isLoading ? (
-                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#333" strokeWidth="2" style={{ animation: "breathe 1.2s ease-in-out infinite" }}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
-                    ) : isMusicPlaying ? (
-                      <div style={{ display: "flex", alignItems: "flex-end", gap: 1.5, height: 10 }}>
-                        {[6, 10, 5].map((h, i) => (
-                          <div key={i} style={{ width: 1.5, background: accent, height: h, animation: `pulse-dot 0.6s ease ${i * 0.2}s infinite` }} />
-                        ))}
-                      </div>
+              <div className="hardware-panel" style={{ width: "100%", maxWidth: 300, marginTop: 16 }}>
+                <div className="hardware-panel-header">
+                  <span className="hardware-panel-title">
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: "50%",
+                        background: isMusicPlaying ? accent : "var(--app-text-muted)",
+                        boxShadow: isMusicPlaying ? `0 0 6px ${accent}` : "none",
+                      }}
+                    />
+                    SOUND DECK
+                  </span>
+                  <div className="sound-vu-meter">
+                    {isMusicPlaying ? (
+                      [6, 12, 8, 14, 5].map((h, i) => (
+                        <div
+                          key={i}
+                          className="vu-bar"
+                          style={{
+                            animationDelay: `${i * 0.15}s`,
+                            height: h,
+                          }}
+                        />
+                      ))
                     ) : (
-                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#333" strokeWidth="2"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>
+                      <span
+                        style={{
+                          fontFamily: "var(--font-mono)",
+                          fontSize: 9,
+                          color: "var(--app-text-muted)",
+                        }}
+                      >
+                        OFF
+                      </span>
                     )}
                   </div>
+                </div>
+
+                <div className="mp-track-info" style={{ padding: "0" }}>
                   <div className="mp-text" style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
-                    <span 
+                    <span
                       className={`mp-title ${trackTitle.length > 25 ? "scrolling" : ""}`}
-                      style={{ fontSize: 10, display: "block" }}
+                      style={{
+                        fontSize: 11,
+                        display: "block",
+                        fontFamily: "var(--font-mono)",
+                        fontWeight: 600,
+                        color: "var(--app-text-primary)",
+                      }}
                     >
                       <span className="mp-title-inner">
                         {trackTitle}
                         {trackTitle.length > 25 && <span style={{ paddingLeft: 40 }}>{trackTitle}</span>}
                       </span>
                     </span>
-                    <div className="mp-subtitle" style={{ fontSize: 8, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    <div
+                      className="mp-subtitle"
+                      style={{
+                        fontSize: 9,
+                        fontFamily: "var(--font-mono)",
+                        color: "var(--app-text-muted)",
+                        textTransform: "uppercase",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        marginTop: 2,
+                      }}
+                    >
                       {trackArtist}
                     </div>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <div className="mp-vol-row" style={{ gap: 4 }}>
                       <button
-                        className="mp-ctrl-btn"
-                        style={{ padding: 4 }}
-                        onClick={() => setMusicVolume(v => v > 0 ? 0 : 0.5)}
+                        className="btn-icon"
+                        style={{ width: 26, height: 26, padding: 0 }}
+                        onClick={() => setMusicVolume((v) => (v > 0 ? 0 : 0.5))}
+                        aria-label="Toggle mute"
                       >
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={musicVolume > 0 ? "#555" : "#333"} strokeWidth="2">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
                           {musicVolume === 0 && (
                             <>
@@ -3124,92 +3509,45 @@ export default function PomodoroApp() {
                         max="1"
                         step="0.01"
                         className="volume-slider"
-                        style={{ width: 40, height: 2 }}
                         value={musicVolume}
                         onChange={(e) => setMusicVolume(parseFloat(e.target.value))}
+                        aria-label="Volume"
                       />
                     </div>
-                    <button className="mp-play-btn" style={{ width: 26, height: 26, minWidth: 26 }} onClick={toggleMusic}>
+                    <button
+                      className="btn-icon"
+                      style={{
+                        width: 28,
+                        height: 28,
+                        background: isMusicPlaying ? accent : "var(--app-bg)",
+                        color: isMusicPlaying ? "#fff" : "var(--app-text-muted)",
+                        borderColor: isMusicPlaying ? accent : "var(--app-border)",
+                      }}
+                      onClick={toggleMusic}
+                      aria-label={isMusicPlaying ? "Pause music" : "Play music"}
+                    >
                       {isMusicPlaying ? (
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg>
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+                          <rect x="6" y="4" width="4" height="16" rx="1" />
+                          <rect x="14" y="4" width="4" height="16" rx="1" />
+                        </svg>
                       ) : (
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3" /></svg>
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+                          <polygon points="6 3 20 12 6 21 6 3" />
+                        </svg>
                       )}
                     </button>
                   </div>
                 </div>
 
-                {/* Progress / seek row (both local and YouTube) */}
-                <div className="mp-progress-row" style={{ padding: "0 14px 8px" }}>
-                  {isYt && (
-                    <>
-                      <button
-                        className="mp-ctrl-btn"
-                        onClick={ytPrevTrack}
-                        aria-label="Previous track"
-                        title="Previous track"
-                      >
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
-                          <path d="M6 5h2v14H6zm3 7 9-7v14z" />
-                        </svg>
-                      </button>
-                      <button
-                        className="mp-ctrl-btn"
-                        onClick={ytNextTrack}
-                        aria-label="Next track"
-                        title="Next track"
-                      >
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
-                          <path d="M16 5h2v14h-2zM6 5l9 7-9 7z" />
-                        </svg>
-                      </button>
-                    </>
-                  )}
-                  <span className="mp-time">{fmtTime(currentTimeSec)}</span>
-                  <div
-                    className="mp-seek"
-                    role="slider"
-                    tabIndex={0}
-                    aria-label="Seek music"
-                    aria-valuemin={0}
-                    aria-valuemax={Math.round(durationSec) || 0}
-                    aria-valuenow={Math.round(currentTimeSec) || 0}
-                    onClick={(event) => {
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      seekMusic(
-                        Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-                      );
-                    }}
-                    onKeyDown={(event) => {
-                      if (!durationSec) return;
-                      if (event.key === "ArrowRight") {
-                        seekMusic(Math.min(1, (currentTimeSec + 5) / durationSec));
-                      } else if (event.key === "ArrowLeft") {
-                        seekMusic(Math.max(0, (currentTimeSec - 5) / durationSec));
-                      }
-                    }}
-                  >
-                    <div
-                      className="mp-seek-fill"
-                      style={{
-                        width:
-                          durationSec > 0
-                            ? `${Math.min(100, (currentTimeSec / durationSec) * 100)}%`
-                            : "0%",
-                      }}
-                    />
-                  </div>
-                  <span className="mp-time">{fmtTime(durationSec)}</span>
-                </div>
-
                 {/* Track Selector for local mode */}
                 {!isYt && (
-                  <div className="mp-track-row" style={{ padding: "0 14px 10px", justifyContent: "flex-start", gap: 4 }}>
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap", paddingTop: 4 }}>
                     {AMBIANCE_TRACKS.map((t) => (
                       <button
                         key={t.id}
-                        className={`mp-track-btn ${currentTrack.id === t.id ? "active" : ""}`}
-                        style={{ fontSize: 7, padding: "2px 6px" }}
+                        className={`preset-pill ${currentTrack.id === t.id ? "active" : ""}`}
+                        style={{ fontSize: 9, padding: "3px 8px" }}
                         onClick={() => switchTrack(t)}
                       >
                         {t.name}
@@ -3219,6 +3557,7 @@ export default function PomodoroApp() {
                 )}
               </div>
             </div>
+            )}
           </div>
         ) : (
           <>
@@ -3501,6 +3840,120 @@ export default function PomodoroApp() {
           </button>
         </div>
 
+        {/* Notifications */}
+        <div className="s-row">
+          <div>
+            <div className="s-name">Desktop Notifications</div>
+            <div className="s-hint">
+              {isNotificationSupported()
+                ? getNotificationPermission() === "granted"
+                  ? "Alerts on session completion"
+                  : "Requires browser permission"
+                : "Not supported in this browser"}
+            </div>
+          </div>
+          <button
+            className="toggle"
+            style={{
+              background: settingsInput.notificationsEnabled ? accent : "#1a1a1a",
+            }}
+            onClick={handleToggleNotifications}
+            disabled={!isNotificationSupported()}
+            aria-label="Toggle notifications"
+          >
+            <div
+              className="toggle-knob"
+              style={{
+                left: settingsInput.notificationsEnabled ? "16px" : "2px",
+              }}
+            />
+          </button>
+        </div>
+
+        {/* Completion Sound Preset */}
+        <div className="s-row">
+          <div>
+            <div className="s-name">Completion Sound</div>
+            <div className="s-hint">Sound when timer reaches zero</div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <select
+              value={settingsInput.alertSound || "chime"}
+              onChange={(e) =>
+                setSettingsInput((s) => ({ ...s, alertSound: e.target.value }))
+              }
+              style={{
+                background: "#141414",
+                border: "1px solid #222",
+                color: "#d8d8d8",
+                fontSize: 11,
+                padding: "4px 8px",
+                borderRadius: 4,
+                outline: "none",
+              }}
+            >
+              {SOUND_PROFILES.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn-icon chrome"
+              onClick={() => previewAlertSound(settingsInput.alertSound || "chime")}
+              style={{ opacity: 1, color: accent }}
+              title="Test sound"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* Accent Theme */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="s-name">Color Theme</div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {Object.values(THEMES).map((th) => {
+              const isSelected = (settingsInput.theme || "amber") === th.id;
+              return (
+                <button
+                  key={th.id}
+                  type="button"
+                  onClick={() =>
+                    setSettingsInput((s) => ({ ...s, theme: th.id }))
+                  }
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    background: isSelected ? "#1c1c1c" : "#0c0c0c",
+                    border: `1px solid ${isSelected ? th.color : "#1f1f1f"}`,
+                    padding: "4px 8px",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    color: isSelected ? "#e0e0e0" : "#666",
+                    fontSize: 10,
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: "50%",
+                      background: th.color,
+                    }}
+                  />
+                  {th.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <hr className="s-divider" />
 
         {/* Music Source */}
@@ -3701,6 +4154,105 @@ export default function PomodoroApp() {
               >
                 Confirm
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Keyboard Shortcuts Modal ── */}
+      {showShortcuts && (
+        <div
+          onClick={() => setShowShortcuts(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.8)",
+            backdropFilter: "blur(6px)",
+            WebkitBackdropFilter: "blur(6px)",
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 20,
+            animation: "fadeUp 0.2s ease",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "var(--app-surface)",
+              border: "1px solid var(--app-border)",
+              borderRadius: 12,
+              padding: 24,
+              maxWidth: 360,
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: 16,
+              boxShadow: "0 8px 32px rgba(0,0,0,0.7)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  color: "var(--app-text-primary)",
+                  letterSpacing: "0.08em",
+                }}
+              >
+                KEYBOARD SHORTCUTS
+              </div>
+              <button
+                onClick={() => setShowShortcuts(false)}
+                className="btn-icon"
+                style={{ color: "var(--app-text-muted)" }}
+                aria-label="Close shortcuts"
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {[
+                { key: "Space", desc: "Start / Pause timer" },
+                { key: "R", desc: "Reset current timer" },
+                { key: "S", desc: "Skip session / break" },
+                { key: "M", desc: "Toggle background music" },
+                { key: "Z", desc: "Toggle Zen desk clock mode" },
+                { key: "T", desc: "Cycle color theme palette" },
+                { key: "?", desc: "Toggle shortcuts help" },
+                { key: "Esc", desc: "Close modal / exit Zen mode" },
+              ].map((item) => (
+                <div
+                  key={item.key}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "6px 0",
+                    borderBottom: "1px solid var(--app-border)",
+                  }}
+                >
+                  <span style={{ fontSize: 11, color: "var(--app-text-secondary)" }}>{item.desc}</span>
+                  <kbd className="kbd-badge">{item.key}</kbd>
+                </div>
+              ))}
+            </div>
+            <div
+              style={{
+                fontSize: 9,
+                color: "var(--app-text-muted)",
+                textAlign: "center",
+                marginTop: 4,
+              }}
+            >
+              Shortcuts are inactive while typing in inputs
             </div>
           </div>
         </div>

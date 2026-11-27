@@ -21,7 +21,7 @@ export function unlockAudio() {
 
 export function playTone(freqs, vol = 0.18, spacing = 0.18, type = "sine") {
   const ctx = getContext();
-  if (!ctx) return;
+  if (!ctx || !freqs || freqs.length === 0) return;
   try {
     freqs.forEach((freq, index) => {
       const osc = ctx.createOscillator();
@@ -68,7 +68,32 @@ export function closeAudio() {
   context = null;
 }
 
-export const playFocusEnd = () => playTone([528, 660, 784, 660], 0.2, 0.14);
-export const playBreakEnd = () => playTone([392, 330], 0.12, 0.22);
+export const SOUND_PROFILES = [
+  { id: "chime", name: "Chime (Harmonic)", focus: [528, 660, 784, 660], break: [392, 330], type: "sine" },
+  { id: "bell", name: "Bright Bell", focus: [880, 1108.73, 1318.51], break: [659.25, 523.25], type: "sine" },
+  { id: "marimba", name: "Marimba", focus: [440, 554.37, 659.25, 880], break: [554.37, 440], type: "triangle" },
+  { id: "digital", name: "Digital Beep", focus: [880, 987.77, 1174.66], break: [880, 659.25], type: "square" },
+  { id: "gong", name: "Zen Gong", focus: [220, 277.18, 329.63], break: [220, 164.81], type: "sine" },
+  { id: "mute", name: "Mute", focus: [], break: [], type: "sine" },
+];
+
+export function getSoundProfile(id = "chime") {
+  return SOUND_PROFILES.find((p) => p.id === id) || SOUND_PROFILES[0];
+}
+
+export function playAlertSound(soundId = "chime", isBreak = false) {
+  const profile = getSoundProfile(soundId);
+  if (!profile || profile.id === "mute") return;
+  const freqs = isBreak ? profile.break : profile.focus;
+  playTone(freqs, 0.18, 0.14, profile.type);
+}
+
+export function previewAlertSound(soundId = "chime") {
+  unlockAudio();
+  playAlertSound(soundId, false);
+}
+
+export const playFocusEnd = (soundId = "chime") => playAlertSound(soundId, false);
+export const playBreakEnd = (soundId = "chime") => playAlertSound(soundId, true);
 export const playStart = () => playTone([440, 550], 0.1, 0.1);
 export const playPause = () => playTone([330, 260], 0.08, 0.1);

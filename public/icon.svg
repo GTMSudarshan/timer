@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="grad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0a0a0c"/>
+      <stop offset="100%" stop-color="#141419"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f5d76e"/>
+      <stop offset="100%" stop-color="#e8c547"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="128" fill="url(#grad1)"/>
+  <!-- Outer timer ring track -->
+  <circle cx="256" cy="256" r="160" fill="none" stroke="#222228" stroke-width="20"/>
+  <!-- Active timer ring arc with glow -->
+  <circle cx="256" cy="256" r="160" fill="none" stroke="url(#goldGrad)" stroke-width="20"
+          stroke-linecap="round" stroke-dasharray="1005" stroke-dashoffset="250"
+          filter="url(#glow)"/>
+  <!-- Top button / crown -->
+  <rect x="236" y="56" width="40" height="24" rx="8" fill="#e8c547"/>
+  <!-- Center symbol: stylized play/focus dot -->
+  <circle cx="256" cy="256" r="28" fill="url(#goldGrad)"/>
+  <!-- Minimalist clock hands or focus ticks -->
+  <line x1="256" y1="256" x2="256" y2="150" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+  <line x1="256" y1="256" x2="330" y2="256" stroke="#e8c547" stroke-width="8" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,20 @@
+{
+  "name": "Focus Flow — Pomodoro Timer",
+  "short_name": "Focus Flow",
+  "description": "Distraction-free Pomodoro timer with tasks, local analytics, ambient music, and offline support.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080808",
+  "theme_color": "#080808",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["productivity", "utilities"]
+}
